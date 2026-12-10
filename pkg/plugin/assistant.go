@@ -8,7 +8,10 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -52,7 +55,16 @@ type Asker struct {
 	URL       string
 	TokenPath string
 	Client    *http.Client
+	// Limiter caps questions per Grafana user before the API is called; nil means
+	// NewLimiter's PerUserPerMinute, made on first use.
+	Limiter *Limiter
+
+	once sync.Once
 }
+
+// forwardedReasons are the API's 403 reasons the page may see; any other becomes
+// "forbidden", so nothing the API wrote reaches the browser verbatim.
+var forwardedReasons = map[string]bool{"ai-not-enabled": true}
 
 type askRequest struct {
 	Question string `json:"question"`
@@ -115,6 +127,20 @@ func (a *Asker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeReason(w, http.StatusBadRequest, "empty-question")
 		return
 	}
+	if !strings.ContainsFunc(question, unicode.IsLetter) {
+		// Digits, punctuation or emoji alone are not a question worth a model call.
+		writeReason(w, http.StatusBadRequest, "no-letters")
+		return
+	}
+
+	user := ""
+	if u := backend.PluginConfigFromContext(r.Context()).User; u != nil {
+		user = u.Login
+	}
+	if ok, wait := a.limiter().Allow(user); !ok {
+		writeRateLimited(w, int((wait+time.Second-1)/time.Second))
+		return
+	}
 
 	token, err := readToken(a.TokenPath)
 	if err != nil {
@@ -124,10 +150,6 @@ func (a *Asker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	user := ""
-	if u := backend.PluginConfigFromContext(r.Context()).User; u != nil {
-		user = u.Login
-	}
 	body, _ := json.Marshal(apiRequest{Question: question, User: user})
 
 	ctx, cancel := context.WithTimeout(r.Context(), AskTimeout)
@@ -161,17 +183,19 @@ func (a *Asker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			Reason string `json:"reason"`
 		}
 		_ = json.Unmarshal(raw, &body)
-		reason := truncate(body.Reason, 64)
-		if reason == "" {
-			reason = "forbidden"
+		reason := "forbidden"
+		if forwardedReasons[body.Reason] {
+			reason = body.Reason
 		}
 		writeReason(w, http.StatusForbidden, reason)
 		return
 	case http.StatusTooManyRequests:
-		if ra := resp.Header.Get("Retry-After"); ra != "" {
-			w.Header().Set("Retry-After", truncate(ra, 32))
+		// Only a number of seconds is passed on; an HTTP date or anything else is dropped.
+		seconds, err := strconv.Atoi(strings.TrimSpace(resp.Header.Get("Retry-After")))
+		if err != nil || seconds < 0 {
+			seconds = 0
 		}
-		writeReason(w, http.StatusTooManyRequests, "rate-limited")
+		writeRateLimited(w, min(seconds, 24*60*60))
 		return
 	case http.StatusServiceUnavailable:
 		writeReason(w, http.StatusServiceUnavailable, "assistant-unavailable")
@@ -193,6 +217,15 @@ func (a *Asker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, answer)
+}
+
+func (a *Asker) limiter() *Limiter {
+	a.once.Do(func() {
+		if a.Limiter == nil {
+			a.Limiter = NewLimiter()
+		}
+	})
+	return a.Limiter
 }
 
 func (a *Asker) client() *http.Client {
@@ -294,6 +327,18 @@ func truncate(s string, n int) string {
 
 func writeReason(w http.ResponseWriter, status int, reason string) {
 	writeJSON(w, status, map[string]string{"reason": reason})
+}
+
+// writeRateLimited answers 429 with the wait in Retry-After and in the body, which
+// the page reads (Grafana's fetch errors do not carry response headers). Zero
+// seconds means unknown: no Retry-After.
+func writeRateLimited(w http.ResponseWriter, seconds int) {
+	body := map[string]any{"reason": "rate-limited"}
+	if seconds > 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(seconds))
+		body["retryAfter"] = seconds
+	}
+	writeJSON(w, http.StatusTooManyRequests, body)
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

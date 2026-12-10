@@ -1,5 +1,5 @@
 import { of, throwError } from 'rxjs';
-import { ASK_URL, answer, ask, toDestination } from './assistant';
+import { ASK_URL, OFF_TOPIC_TEXT, answer, ask, toDestination } from './assistant';
 
 const fetch = jest.fn();
 jest.mock('@grafana/runtime', () => ({
@@ -62,6 +62,32 @@ describe('ask', () => {
     fetch.mockReturnValueOnce(reply(204, undefined)).mockReturnValueOnce(reply(200, 'oops'));
     expect((await ask('Show me error logs')).text).toBeUndefined();
     expect((await ask('Show me error logs')).text).toBeUndefined();
+  });
+
+  it('on 429 falls back to keywords and says how long to wait', async () => {
+    fetch.mockReturnValue(throwError(() => ({ status: 429, data: { reason: 'rate-limited', retryAfter: 45 } })));
+    const r = await ask('Show me error logs');
+    expect(r).toEqual({ suggestions: answer('Show me error logs'), retryAfter: 45 });
+  });
+
+  it('on 429 without a wait marks it unknown (0)', async () => {
+    fetch.mockReturnValue(throwError(() => ({ status: 429, data: { reason: 'rate-limited' } })));
+    expect((await ask('Show me error logs')).retryAfter).toBe(0);
+  });
+
+  it('marks the fixed off-topic text and drops its suggestions', async () => {
+    fetch.mockReturnValue(
+      reply(200, {
+        text: OFF_TOPIC_TEXT,
+        suggestions: [{ title: 'Logs', why: '', to: { kind: 'explore', signal: 'logs' } }],
+      })
+    );
+    expect(await ask('banana bread recipe')).toEqual({ text: OFF_TOPIC_TEXT, suggestions: [], offTopic: true });
+  });
+
+  it('does not call the backend for a question without letters', async () => {
+    expect(await ask('1234 ?!')).toEqual({ suggestions: [] });
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('does not call the backend for an empty question', async () => {

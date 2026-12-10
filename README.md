@@ -37,9 +37,26 @@ the resource route `POST /api/plugins/optiop-telopi-app/resources/ask`:
   `assistant.ts` (routes only `/dashboard/new` and `/alerting/list`); it passes
   403 (`ai-not-enabled`), 429 (with `Retry-After`) and 503 through, and answers
   502 for anything else. The page falls back to keywords on all of them.
+- it protects the box before the API is called: a question with no letters is
+  `400 no-letters`, and each Grafana user (by login; every anonymous visitor
+  shares one bucket) may ask 3 questions a minute (`pkg/plugin/limiter.go`,
+  in process). Over that it answers `429 {"reason":"rate-limited","retryAfter":N}`
+  with `Retry-After: N` at once. It forwards only `{question, user}` and never
+  the API's error bodies: a 403 reason other than `ai-not-enabled` becomes
+  `forbidden`, and a non-numeric `Retry-After` is dropped.
+
+On the page, the input and the Ask button are off while a question is in flight,
+and the button stays off for 5 seconds after each answer (it shows the seconds
+left; after a 429, the wait, up to a minute). The input stops at 300 characters
+and shows a counter. On 429 the box says "Too many questions, try again in N s"
+and shows the keyword answers. The model's text is shown as plain text only
+(no HTML, Markdown or links). When the API declines an unrelated question with
+its fixed text (`OFF_TOPIC_TEXT` in `assistant.ts`, which must match
+optiop/gaas), the box shows that text alone, without suggestions or dashboards.
 
 Telopi's API decides whether a tenant may use AI (play always; a customer only
-after its organization opted in) and caps calls per day.
+after its organization opted in), refuses questions unrelated to Telopi, Grafana
+or observability, and has its own limits per user, per tenant and per day.
 
 The Telopi panel's address follows the Grafana's host (`src/telopiPanel.ts`):
 a host under `stage.telopi.com` links to stage, anything else to prod.

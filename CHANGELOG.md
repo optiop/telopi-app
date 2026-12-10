@@ -15,6 +15,16 @@
   suggestions, filtered as before (no RUM link without the RUM app, no new
   dashboard for a Viewer). On anything but a usable 200 it falls back to the
   keyword answers, without text.
+- The box is protected (PLT-319, [#8](https://github.com/optiop/telopi-app/pull/8)):
+  the backend answers `400` for a question without letters and allows 3
+  questions a minute per Grafana user (anonymous visitors share one bucket),
+  answering `429` with `Retry-After` at once, without calling the API. It
+  forwards only the question and the login, and never the API's error bodies.
+  The page disables the input and Ask button while a question is in flight,
+  keeps the button off for 5 seconds after each answer (with a countdown),
+  limits the input to 300 characters with a counter, says "Too many questions,
+  try again in N s" with the keyword answers on `429`, and shows the API's
+  fixed off-topic answer alone, without suggestions.
 - The release zip now holds the backend binaries; a Grafana must allow the
   unsigned backend plugin to load it.
 

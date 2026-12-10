@@ -206,13 +206,39 @@ export function toDestination(v: unknown): Destination | undefined {
   return undefined;
 }
 
-/** What the box shows: the model's plain-text answer (absent for keyword answers) and places to go. */
+/**
+ * What the box shows: the model's plain-text answer (absent for keyword answers) and
+ * places to go. `retryAfter` (seconds, 0 when unknown) is set when the question was
+ * refused for asking too often; `offTopic` when the API declined an unrelated question.
+ */
 export interface Reply {
   text?: string;
   suggestions: Suggestion[];
+  retryAfter?: number;
+  offTopic?: boolean;
 }
 
 export const ASK_URL = '/api/plugins/optiop-telopi-app/resources/ask';
+
+/** The most characters a question may have; the input stops there and the backend cuts there. */
+export const MAX_QUESTION = 300;
+
+/**
+ * The fixed text Telopi's API answers for a question unrelated to Telopi, Grafana or
+ * observability (optiop/gaas, internal/assistant). It is shown alone, without suggestions.
+ */
+export const OFF_TOPIC_TEXT = 'I can only answer questions about Telopi, Grafana and observability.';
+
+/** A question needs at least one letter (any script) to be worth asking. */
+export const hasLetters = (q: string) => /\p{L}/u.test(q);
+
+function retryAfterOf(err: unknown): number | undefined {
+  if (!err || typeof err !== 'object' || (err as { status?: unknown }).status !== 429) {
+    return undefined;
+  }
+  const n = Number((err as { data?: { retryAfter?: unknown } }).data?.retryAfter);
+  return Number.isFinite(n) && n > 0 ? Math.ceil(n) : 0;
+}
 
 /**
  * Asks Claude through the plugin's backend, which calls Telopi's API with the Grafana's
@@ -221,8 +247,8 @@ export const ASK_URL = '/api/plugins/optiop-telopi-app/resources/ask';
  */
 export async function ask(question: string): Promise<Reply> {
   const fallback = (): Reply => ({ suggestions: answer(question) });
-  const q = question.trim().slice(0, 300);
-  if (!q) {
+  const q = question.trim().slice(0, MAX_QUESTION);
+  if (!q || !hasLetters(q)) {
     return fallback();
   }
   try {
@@ -240,6 +266,9 @@ export async function ask(question: string): Promise<Reply> {
     }
     const body = res.data as { text?: unknown; suggestions?: unknown };
     const text = isString(body.text) ? body.text.trim().slice(0, 600) : '';
+    if (text === OFF_TOPIC_TEXT) {
+      return { text, suggestions: [], offTopic: true };
+    }
     const suggestions: Suggestion[] = [];
     for (const s of Array.isArray(body.suggestions) ? body.suggestions : []) {
       const to = toDestination(s?.to);
@@ -251,7 +280,8 @@ export async function ask(question: string): Promise<Reply> {
       return fallback();
     }
     return { ...(text ? { text } : {}), suggestions };
-  } catch {
-    return fallback();
+  } catch (err) {
+    const retryAfter = retryAfterOf(err);
+    return retryAfter === undefined ? fallback() : { ...fallback(), retryAfter };
   }
 }

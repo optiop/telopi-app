@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { css } from '@emotion/css';
 import { GrafanaTheme2, locationUtil } from '@grafana/data';
 import { config, getBackendSrv } from '@grafana/runtime';
 import { Button, Icon, IconName, Input, LinkButton, Stack, Text, TextLink, useStyles2 } from '@grafana/ui';
-import { Destination, EXAMPLES, Reply, Suggestion, ask as askTelopi, searchTerms } from './assistant';
+import { Destination, EXAMPLES, MAX_QUESTION, Reply, Suggestion, ask as askTelopi, searchTerms } from './assistant';
 import { findDataSource } from '../../dataSources';
 import { exploreUrl } from '../../explore';
 import { PLUGIN_BASE_URL, ROUTES, RUM_APP_ID } from '../../constants';
@@ -168,20 +168,68 @@ function SuggestionRow({ s }: { s: Suggestion }) {
   );
 }
 
-function Ask() {
+/** Seconds the Ask button stays off after each answer. */
+export const COOLDOWN_SECONDS = 5;
+/** The longest a 429's Retry-After keeps the button off; the note still says the full wait. */
+const MAX_COOLDOWN_SECONDS = 60;
+
+/** "45 s", "3 min", "5 h": how long to wait, for the rate-limit note. */
+export function waitText(seconds: number): string {
+  if (seconds <= 120) {
+    return `${seconds} s`;
+  }
+  if (seconds < 2 * 3600) {
+    return `${Math.ceil(seconds / 60)} min`;
+  }
+  return `${Math.ceil(seconds / 3600)} h`;
+}
+
+/**
+ * A countdown in whole seconds: `start(n)` begins one, and the number re-renders as
+ * each second passes. The clock is read only in timers and handlers, not in render.
+ */
+function useCooldown(): [number, (seconds: number) => void] {
+  const [clock, setClock] = useState({ until: 0, now: 0 });
+  const msLeft = clock.until - clock.now;
+  const left = Math.max(0, Math.ceil(msLeft / 1000));
+  useEffect(() => {
+    if (left <= 0) {
+      return;
+    }
+    // Wake up when the displayed number changes.
+    const t = setTimeout(() => setClock((c) => ({ ...c, now: Date.now() })), Math.max(1, msLeft - (left - 1) * 1000));
+    return () => clearTimeout(t);
+  }, [left, msLeft]);
+  const start = useCallback((seconds: number) => {
+    const now = Date.now();
+    setClock({ until: now + seconds * 1000, now });
+  }, []);
+  return [left, start];
+}
+
+export function Ask() {
   const s = useStyles2(getStyles);
   const [text, setText] = useState('');
   const [asked, setAsked] = useState('');
   const [reply, setReply] = useState<Reply | undefined>(undefined);
+  const [remaining, startCooldown] = useCooldown();
   // Only the latest question's answer is shown, however the calls finish.
   const latest = useRef(0);
   // Only the suggestions this Grafana can act on: no RUM link without the RUM app, no new dashboard for a Viewer.
   const suggestions = useMemo(() => (reply?.suggestions ?? []).filter((sg) => hrefFor(sg.to)), [reply]);
+  const offTopic = Boolean(reply?.offTopic);
   const terms = useMemo(() => searchTerms(asked), [asked]);
-  const matches = useMatches(terms);
+  const found = useMatches(terms);
+  const matches = offTopic ? [] : found;
   const loading = Boolean(asked) && !reply;
+  // One question at a time, and a pause after each answer, so nobody can hammer the model.
+  const busy = loading || remaining > 0;
 
-  const ask = (q: string) => {
+  const ask = (question: string) => {
+    const q = question.slice(0, MAX_QUESTION);
+    if (busy || !q.trim()) {
+      return;
+    }
     setText(q);
     setAsked(q);
     setReply(undefined);
@@ -190,6 +238,8 @@ function Ask() {
     askTelopi(q).then((r) => {
       if (id === latest.current) {
         setReply(r);
+        const wait = Math.max(COOLDOWN_SECONDS, Math.min(r.retryAfter ?? 0, MAX_COOLDOWN_SECONDS));
+        startCooldown(wait);
       }
     });
   };
@@ -208,18 +258,25 @@ function Ask() {
       >
         <Input
           value={text}
-          onChange={(e) => setText(e.currentTarget.value)}
+          onChange={(e) => setText(e.currentTarget.value.slice(0, MAX_QUESTION))}
           placeholder="Ask Telopi, e.g. which metrics cost the most?"
           prefix={<Icon name="ai" />}
+          suffix={
+            <span className={s.cardText} aria-label="Characters used">
+              {text.length}/{MAX_QUESTION}
+            </span>
+          }
+          maxLength={MAX_QUESTION}
+          disabled={loading}
           aria-label="Ask Telopi"
         />
-        <Button type="submit" icon="arrow-right">
-          Ask
+        <Button type="submit" icon="arrow-right" disabled={busy || !text.trim()}>
+          {remaining > 0 ? `Ask (${remaining} s)` : 'Ask'}
         </Button>
       </form>
       <Stack gap={1} wrap="wrap">
         {EXAMPLES.map((e) => (
-          <Button key={e} size="sm" variant="secondary" fill="outline" onClick={() => ask(e)}>
+          <Button key={e} size="sm" variant="secondary" fill="outline" disabled={busy} onClick={() => ask(e)}>
             {e}
           </Button>
         ))}
@@ -231,7 +288,12 @@ function Ask() {
               <Icon name="spinner" /> Thinking…
             </div>
           )}
-          {/* The model's answer is plain text: React escapes it, nothing is parsed as HTML or markdown. */}
+          {reply?.retryAfter !== undefined && (
+            <div className={s.cardText} role="status">
+              Too many questions, try again in {waitText(reply.retryAfter || MAX_COOLDOWN_SECONDS)}.
+            </div>
+          )}
+          {/* The model's answer is plain text: React escapes it, nothing is parsed as HTML, markdown or links. */}
           {reply?.text && (
             <div className={s.modelText}>
               <Icon name="ai" className={s.cardIcon} />
@@ -255,7 +317,7 @@ function Ask() {
               </LinkButton>
             </div>
           ))}
-          {!loading && !reply?.text && !suggestions.length && !matches.length && (
+          {!loading && !reply?.text && reply?.retryAfter === undefined && !suggestions.length && !matches.length && (
             <div className={s.cardText}>
               Nothing matched “{asked}”. Try Explore, or search{' '}
               <TextLink href={internal(`/dashboards?query=${encodeURIComponent(asked)}`)} inline>
