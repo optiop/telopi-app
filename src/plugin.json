@@ -4,6 +4,8 @@
   "name": "Telopi",
   "id": "optiop-telopi-app",
   "autoEnabled": true,
+  "backend": true,
+  "executable": "gpx_telopi_app",
   "info": {
     "keywords": ["app", "telopi", "cardinality", "home", "scenes"],
     "description": "Telopi inside your Grafana: a home page that takes you where you need to go, and a cardinality explorer for your metrics",

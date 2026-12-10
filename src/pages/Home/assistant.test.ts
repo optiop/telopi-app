@@ -1,5 +1,8 @@
 import { answer, searchTerms } from './assistant';
 
+// The keyword rules need no backend; the real @grafana/runtime would load all of Grafana.
+jest.mock('@grafana/runtime', () => ({ getBackendSrv: jest.fn() }));
+
 const titles = (q: string) => answer(q).map((s) => s.title);
 
 describe('answer', () => {

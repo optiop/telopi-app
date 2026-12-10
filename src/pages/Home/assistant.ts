@@ -1,9 +1,12 @@
+import { lastValueFrom } from 'rxjs';
+import { getBackendSrv } from '@grafana/runtime';
 import { PanelSection } from '../../telopiPanel';
 
 /**
- * Where a question should take the user. The home page's "Ask Telopi" box matches a
- * question against these by keyword, so it always answers with a place to go and never
- * makes something up. A language model can replace `answer` later behind the same shape.
+ * Where a question should take the user. The home page's "Ask Telopi" box asks Claude
+ * through the plugin's backend and Telopi's API (`ask`); when that is not available it
+ * matches the question against these rules by keyword (`answer`). Either way it only
+ * offers places from this list.
  */
 export type Destination =
   | { kind: 'explore'; signal: 'metrics' | 'logs' | 'traces' }
@@ -159,3 +162,128 @@ export const EXAMPLES = [
   'Is my website up?',
   'Change my plan',
 ];
+
+/** The routes a model may send someone to; everything else goes through the other kinds. */
+export const ROUTE_ALLOWLIST = ['/dashboard/new', '/alerting/list'];
+const SIGNALS = ['metrics', 'logs', 'traces'];
+const PAGES = ['cardinality', 'rum'];
+const SECTIONS: PanelSection[] = ['', 'billing', 'settings', 'keys', 'security', 'connect', 'data-policy', 'usage'];
+
+const isString = (v: unknown): v is string => typeof v === 'string';
+const optString = (v: unknown) => v === undefined || isString(v);
+
+/** A destination rebuilt with only its own fields, or undefined when it is not one the page knows. */
+export function toDestination(v: unknown): Destination | undefined {
+  if (!v || typeof v !== 'object') {
+    return undefined;
+  }
+  const d = v as Record<string, unknown>;
+  switch (d.kind) {
+    case 'explore':
+      return isString(d.signal) && SIGNALS.includes(d.signal)
+        ? { kind: 'explore', signal: d.signal as 'metrics' | 'logs' | 'traces' }
+        : undefined;
+    case 'route':
+      return isString(d.path) && ROUTE_ALLOWLIST.includes(d.path) ? { kind: 'route', path: d.path } : undefined;
+    case 'app':
+      return isString(d.page) && PAGES.includes(d.page)
+        ? { kind: 'app', page: d.page as 'cardinality' | 'rum' }
+        : undefined;
+    case 'dashboards':
+      if (!optString(d.query) || !optString(d.tag)) {
+        return undefined;
+      }
+      return {
+        kind: 'dashboards',
+        ...(d.query ? { query: d.query as string } : {}),
+        ...(d.tag ? { tag: d.tag as string } : {}),
+      };
+    case 'panel':
+      return isString(d.section) && SECTIONS.includes(d.section as PanelSection)
+        ? { kind: 'panel', section: d.section as PanelSection }
+        : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * What the box shows: the model's plain-text answer (absent for keyword answers) and
+ * places to go. `retryAfter` (seconds, 0 when unknown) is set when the question was
+ * refused for asking too often; `offTopic` when the API declined an unrelated question.
+ */
+export interface Reply {
+  text?: string;
+  suggestions: Suggestion[];
+  retryAfter?: number;
+  offTopic?: boolean;
+}
+
+export const ASK_URL = '/api/plugins/optiop-telopi-app/resources/ask';
+
+/** The most characters a question may have; the input stops there and the backend cuts there. */
+export const MAX_QUESTION = 300;
+
+/**
+ * The fixed text Telopi's API answers for a question unrelated to Telopi, Grafana or
+ * observability (optiop/gaas, internal/assistant). It is shown alone, without suggestions.
+ */
+// Must equal assistant.Refusal in optiop/gaas services/internal/assistant/assistant.go.
+export const OFF_TOPIC_TEXT =
+  "I can only help with Telopi and your observability data: finding metrics, logs and traces, dashboards, alerts, cardinality, and where Telopi's settings are.";
+
+/** A question needs at least one letter (any script) to be worth asking. */
+export const hasLetters = (q: string) => /\p{L}/u.test(q);
+
+function retryAfterOf(err: unknown): number | undefined {
+  if (!err || typeof err !== 'object' || (err as { status?: unknown }).status !== 429) {
+    return undefined;
+  }
+  const n = Number((err as { data?: { retryAfter?: unknown } }).data?.retryAfter);
+  return Number.isFinite(n) && n > 0 ? Math.ceil(n) : 0;
+}
+
+/**
+ * Asks Claude through the plugin's backend, which calls Telopi's API with the Grafana's
+ * token. Anything but a 200 with a usable answer (the tenant has not enabled AI, a daily
+ * cap, no token, a timeout) falls back to the keyword answer, without text.
+ */
+export async function ask(question: string): Promise<Reply> {
+  const fallback = (): Reply => ({ suggestions: answer(question) });
+  const q = question.trim().slice(0, MAX_QUESTION);
+  if (!q || !hasLetters(q)) {
+    return fallback();
+  }
+  try {
+    const res = await lastValueFrom(
+      getBackendSrv().fetch<unknown>({
+        url: ASK_URL,
+        method: 'POST',
+        data: { question: q },
+        showErrorAlert: false,
+        showSuccessAlert: false,
+      })
+    );
+    if (res.status !== 200 || !res.data || typeof res.data !== 'object') {
+      return fallback();
+    }
+    const body = res.data as { text?: unknown; suggestions?: unknown };
+    const text = isString(body.text) ? body.text.trim().slice(0, 400) : '';
+    if (text === OFF_TOPIC_TEXT) {
+      return { text, suggestions: [], offTopic: true };
+    }
+    const suggestions: Suggestion[] = [];
+    for (const s of Array.isArray(body.suggestions) ? body.suggestions : []) {
+      const to = toDestination(s?.to);
+      if (to && isString(s.title) && s.title.trim() && suggestions.length < 4) {
+        suggestions.push({ title: s.title.trim(), why: isString(s.why) ? s.why.trim() : '', to });
+      }
+    }
+    if (!text && !suggestions.length) {
+      return fallback();
+    }
+    return { ...(text ? { text } : {}), suggestions };
+  } catch (err) {
+    const retryAfter = retryAfterOf(err);
+    return retryAfter === undefined ? fallback() : { ...fallback(), retryAfter };
+  }
+}

@@ -72,7 +72,8 @@ jobs:
         uses: magefile/mage-action@a662bd8c29d8106879588cfff83b2faf6e6f59db # v4.0.0
         with:
           version: latest
-          args: buildAll
+          # Linux only: Telopi's Grafanas run on Linux amd64 and arm64 (the release builds the same).
+          args: build:linux build:linuxARM64
 
       - name: Test backend
         if: steps.check-for-backend.outputs.has-backend == 'true'
