@@ -2,7 +2,7 @@
 
 ## 0.2.0 (unreleased)
 
-"Ask Telopi" answers with Claude through Telopi's API (PLT-319, PR_LINK).
+"Ask Telopi" answers with Claude through Telopi's API (PLT-319, [#8](https://github.com/optiop/telopi-app/pull/8)).
 
 - The plugin has a Go backend (`gpx_telopi_app`, Linux amd64 and arm64) with one
   resource route, `POST /ask`. It sends the question (at most 300 characters) and
