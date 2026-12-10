@@ -33,3 +33,16 @@ describe('searchTerms', () => {
     expect(searchTerms('Show me the uptime of my sites')).toEqual(['uptime', 'sites']);
   });
 });
+
+describe('review fixes', () => {
+  it('sends a bare "errors" question to logs', () => {
+    expect(titles('show me errors')).toContain('Explore logs');
+  });
+  it('sends "real users" to RUM, not to members', () => {
+    const t = answer('how do real users see my site').map((s) => s.to.kind);
+    expect(t).not.toContainEqual('panel');
+  });
+  it('sends the website example to Uptime', () => {
+    expect(titles('Is my website up?')).toContain('Uptime');
+  });
+});

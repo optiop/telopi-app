@@ -31,7 +31,7 @@ const RULES: Rule[] = [
     to: { kind: 'app', page: 'cardinality' },
   },
   {
-    words: /\b(logs?|errors? in|exceptions?|stack ?traces?|loki|grep|log lines?)\b/,
+    words: /\b(logs?|errors?|exceptions?|stack ?traces?|loki|grep|log lines?)\b/,
     title: 'Explore logs',
     why: 'Search and filter your logs in Loki.',
     to: { kind: 'explore', signal: 'logs' },
@@ -98,7 +98,7 @@ const RULES: Rule[] = [
     to: { kind: 'panel', section: 'keys' },
   },
   {
-    words: /\b(members?|invite|team ?mates?|users?|roles?|permissions?|sso|security|2fa|mfa)\b/,
+    words: /\b(members?|invite|team ?mates?|(?<!real )users?|roles?|permissions?|sso|security|2fa|mfa)\b/,
     title: 'People and security in the Telopi panel',
     why: 'Who can sign in, and how, is managed in the Telopi panel.',
     to: { kind: 'panel', section: 'security' },
@@ -156,6 +156,6 @@ export const EXAMPLES = [
   'Which metrics cost the most?',
   'Show me error logs',
   'Are my pods restarting?',
-  'Create a dashboard',
+  'Is my website up?',
   'Change my plan',
 ];

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { css } from '@emotion/css';
-import { GrafanaTheme2 } from '@grafana/data';
+import { GrafanaTheme2, locationUtil } from '@grafana/data';
 import {
   Alert,
   Button,
@@ -43,7 +43,14 @@ function MetricLabels({ uid, metric, series }: { uid: string; metric: string; se
   const [data, setData] = useState<LabelNamesResponse>();
   const [error, setError] = useState<string>();
   useEffect(() => {
-    topLabels(uid, 10, metricSelector(metric)).then(setData, (e) => setError(errorText(e)));
+    let live = true;
+    topLabels(uid, 10, metricSelector(metric)).then(
+      (d) => live && setData(d),
+      (e) => live && setError(errorText(e))
+    );
+    return () => {
+      live = false;
+    };
   }, [uid, metric]);
   if (error) {
     return (
@@ -108,7 +115,13 @@ export function CardinalityView() {
           setError(undefined);
         }
       })
-      .catch((e) => live && setError(errorText(e)))
+      .catch((e) => {
+        if (live) {
+          setMetrics(undefined);
+          setLabels(undefined);
+          setError(errorText(e));
+        }
+      })
       .finally(() => live && setLoading(false));
     return () => {
       live = false;
@@ -221,7 +234,7 @@ export function CardinalityView() {
                             variant="secondary"
                             fill="text"
                             icon="compass"
-                            href={exploreUrl(ds.uid, m.label_value)}
+                            href={locationUtil.assureBaseUrl(exploreUrl(ds.uid, m.label_value))}
                           >
                             Explore
                           </LinkButton>
@@ -332,7 +345,11 @@ const getStyles = (theme: GrafanaTheme2) => ({
   num: css({ textAlign: 'right !important' as 'right', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }),
   shareCol: css({ width: 260 }),
   mono: css({ fontFamily: theme.typography.fontFamilyMonospace, wordBreak: 'break-all' }),
-  muted: css({ color: theme.colors.text.secondary, fontSize: theme.typography.bodySmall.fontSize, whiteSpace: 'nowrap' }),
+  muted: css({
+    color: theme.colors.text.secondary,
+    fontSize: theme.typography.bodySmall.fontSize,
+    whiteSpace: 'nowrap',
+  }),
   actions: css({ whiteSpace: 'nowrap', textAlign: 'right !important' as 'right' }),
   bar: css({
     flex: 1,

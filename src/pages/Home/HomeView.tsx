@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { css } from '@emotion/css';
-import { GrafanaTheme2 } from '@grafana/data';
+import { GrafanaTheme2, locationUtil } from '@grafana/data';
 import { config, getBackendSrv } from '@grafana/runtime';
 import { Button, Icon, IconName, Input, LinkButton, Stack, Text, TextLink, useStyles2 } from '@grafana/ui';
 import { Destination, EXAMPLES, Suggestion, answer, searchTerms } from './assistant';
@@ -19,6 +19,15 @@ interface DashboardHit {
 
 const EXPLORE_TYPE = { metrics: 'prometheus', logs: 'loki', traces: 'tempo' } as const;
 
+/** Viewers (and play's anonymous visitors) cannot create dashboards, so they are not offered it. */
+function canEdit(): boolean {
+  const user = config.bootData.user;
+  return user.isGrafanaAdmin || user.orgRole === 'Editor' || user.orgRole === 'Admin';
+}
+
+/** A Grafana path, with the sub-path Grafana may be served under. */
+const internal = (path: string) => locationUtil.assureBaseUrl(path);
+
 function rumInstalled(): boolean {
   return Boolean((config as unknown as { apps?: Record<string, unknown> }).apps?.[RUM_APP_ID]);
 }
@@ -28,15 +37,18 @@ function hrefFor(to: Destination): { href: string; external: boolean } | undefin
   switch (to.kind) {
     case 'explore': {
       const ds = findDataSource(EXPLORE_TYPE[to.signal]);
-      return ds ? { href: exploreUrl(ds.uid), external: false } : undefined;
+      return ds ? { href: internal(exploreUrl(ds.uid)), external: false } : undefined;
     }
     case 'route':
-      return { href: to.path, external: false };
+      if (to.path === '/dashboard/new' && !canEdit()) {
+        return undefined;
+      }
+      return { href: internal(to.path), external: false };
     case 'app':
       if (to.page === 'cardinality') {
-        return { href: `${PLUGIN_BASE_URL}/${ROUTES.Cardinality}`, external: false };
+        return { href: internal(`${PLUGIN_BASE_URL}/${ROUTES.Cardinality}`), external: false };
       }
-      return rumInstalled() ? { href: `/a/${RUM_APP_ID}/home`, external: false } : undefined;
+      return rumInstalled() ? { href: internal(`/a/${RUM_APP_ID}/home`), external: false } : undefined;
     case 'dashboards': {
       const params = new URLSearchParams();
       if (to.query) {
@@ -45,7 +57,7 @@ function hrefFor(to: Destination): { href: string; external: boolean } | undefin
       if (to.tag) {
         params.set('tag', to.tag);
       }
-      return { href: `/dashboards?${params.toString()}`, external: false };
+      return { href: internal(`/dashboards?${params.toString()}`), external: false };
     }
     case 'panel':
       return { href: telopiPanelUrl(to.section), external: true };
@@ -67,6 +79,38 @@ function useDashboards(query?: string) {
   return hits;
 }
 
+/** Dashboards whose title has any of the words, searched by Grafana (not only the first page). */
+function useMatches(terms: string[]) {
+  const key = terms.slice(0, 3).join(' ');
+  const [hits, setHits] = useState<DashboardHit[]>([]);
+  useEffect(() => {
+    let live = true;
+    const words = key ? key.split(' ') : [];
+    Promise.all(
+      words.map((query) =>
+        getBackendSrv()
+          .get<DashboardHit[]>('/api/search', { type: 'dash-db', limit: 5, query })
+          .catch(() => [] as DashboardHit[])
+      )
+    ).then((lists) => {
+      if (!live) {
+        return;
+      }
+      const seen = new Set<string>();
+      setHits(
+        lists
+          .flat()
+          .filter((d) => !seen.has(d.uid) && seen.add(d.uid))
+          .slice(0, 5)
+      );
+    });
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return key ? hits : [];
+}
+
 function Card({
   icon,
   title,
@@ -84,7 +128,7 @@ function Card({
   return (
     <a
       className={s.card}
-      href={href}
+      href={external ? href : internal(href)}
       target={external ? '_blank' : undefined}
       rel={external ? 'noreferrer' : undefined}
     >
@@ -128,17 +172,10 @@ function Ask() {
   const s = useStyles2(getStyles);
   const [text, setText] = useState('');
   const [asked, setAsked] = useState('');
-  const suggestions = useMemo(() => answer(asked), [asked]);
-  const all = useDashboards();
-  const matches = useMemo(() => {
-    const terms = searchTerms(asked);
-    if (!terms.length || !all) {
-      return [];
-    }
-    return all
-      .filter((d) => terms.some((t) => d.title.toLowerCase().includes(t) || d.tags?.some((tag) => tag.includes(t))))
-      .slice(0, 5);
-  }, [asked, all]);
+  // Only the suggestions this Grafana can act on: no RUM link without the RUM app, no new dashboard for a Viewer.
+  const suggestions = useMemo(() => answer(asked).filter((sg) => hrefFor(sg.to)), [asked]);
+  const terms = useMemo(() => searchTerms(asked), [asked]);
+  const matches = useMatches(terms);
 
   const ask = (q: string) => {
     setText(q);
@@ -186,7 +223,7 @@ function Ask() {
                 <Text weight="medium">{d.title}</Text>
                 <div className={s.cardText}>Dashboard{d.folderTitle ? ` in ${d.folderTitle}` : ''}</div>
               </div>
-              <LinkButton href={d.url} icon="arrow-right" size="sm">
+              <LinkButton href={internal(d.url)} icon="arrow-right" size="sm">
                 Open
               </LinkButton>
             </div>
@@ -194,7 +231,7 @@ function Ask() {
           {!suggestions.length && !matches.length && (
             <div className={s.cardText}>
               Nothing matched “{asked}”. Try Explore, or search{' '}
-              <TextLink href={`/dashboards?query=${encodeURIComponent(asked)}`} inline>
+              <TextLink href={internal(`/dashboards?query=${encodeURIComponent(asked)}`)} inline>
                 your dashboards
               </TextLink>
               .
@@ -268,11 +305,16 @@ export function HomeView() {
           <div className={s.cardText}>Loading…</div>
         ) : dashboards.length === 0 ? (
           <div className={s.cardText}>
-            No dashboards yet.{' '}
-            <TextLink href="/dashboard/new" inline>
-              Create one
-            </TextLink>
-            .
+            No dashboards yet.
+            {canEdit() && (
+              <>
+                {' '}
+                <TextLink href={internal('/dashboard/new')} inline>
+                  Create one
+                </TextLink>
+                .
+              </>
+            )}
           </div>
         ) : (
           <ul className={s.list}>
