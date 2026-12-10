@@ -238,7 +238,11 @@ export function Ask() {
     askTelopi(q).then((r) => {
       if (id === latest.current) {
         setReply(r);
-        const wait = Math.max(COOLDOWN_SECONDS, Math.min(r.retryAfter ?? 0, MAX_COOLDOWN_SECONDS));
+        // A 429 without a known wait (retryAfter 0) waits the minute the note shows.
+        const wait =
+          r.retryAfter === 0
+            ? MAX_COOLDOWN_SECONDS
+            : Math.max(COOLDOWN_SECONDS, Math.min(r.retryAfter ?? 0, MAX_COOLDOWN_SECONDS));
         startCooldown(wait);
       }
     });

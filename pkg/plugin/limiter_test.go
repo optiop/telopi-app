@@ -215,3 +215,44 @@ func TestAskDoesNotForwardTheAPIsErrorBodies(t *testing.T) {
 		}
 	}
 }
+
+// Grafana replaces the instance when settings are saved; the limit must survive it.
+func TestLimitSurvivesNewInstances(t *testing.T) {
+	t.Setenv("TELOPI_ASSISTANT_URL", "http://127.0.0.1:1")
+	call := func(inst any, orgID int64) int {
+		var status int
+		err := inst.(*App).CallResource(context.Background(), &backend.CallResourceRequest{
+			PluginContext: backend.PluginContext{OrgID: orgID, User: &backend.User{Login: "limit-survives"}},
+			Path:          "ask",
+			Method:        http.MethodPost,
+			URL:           "ask",
+			Body:          []byte(`{"question":"show me logs"}`),
+		}, backend.CallResourceResponseSenderFunc(func(r *backend.CallResourceResponse) error {
+			status = r.Status
+			return nil
+		}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return status
+	}
+	first, err := NewApp(context.Background(), backend.AppInstanceSettings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 3; i++ {
+		if got := call(first, 1); got == http.StatusTooManyRequests {
+			t.Fatalf("question %d: 429 too early", i+1)
+		}
+	}
+	second, err := NewApp(context.Background(), backend.AppInstanceSettings{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := call(second, 1); got != http.StatusTooManyRequests {
+		t.Errorf("fourth question on a new instance: %d, want 429", got)
+	}
+	if got := call(second, 2); got != http.StatusTooManyRequests {
+		t.Errorf("fourth question in another org: %d, want 429", got)
+	}
+}

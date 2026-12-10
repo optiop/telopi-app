@@ -108,6 +108,14 @@ describe('Ask', () => {
     expect(askButton()).toHaveTextContent('Ask (42 s)');
   });
 
+  it('on 429 without a wait shows 60 s and keeps the button off as long', async () => {
+    fetch.mockReturnValue(throwError(() => ({ status: 429, data: { reason: 'rate-limited' } })));
+    render(<Ask />);
+    await submit('Show me error logs');
+    expect(screen.getByRole('status')).toHaveTextContent('Too many questions, try again in 60 s');
+    expect(askButton()).toHaveTextContent('Ask (60 s)');
+  });
+
   it('falls back to keyword suggestions, without model text, on other errors', async () => {
     fetch.mockReturnValue(throwError(() => ({ status: 502, data: { reason: 'assistant-failed' } })));
     render(<Ask />);
