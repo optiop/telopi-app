@@ -1,0 +1,40 @@
+{
+  "$schema": "https://raw.githubusercontent.com/grafana/grafana/main/docs/sources/developers/plugins/plugin.schema.json",
+  "type": "app",
+  "name": "Telopi",
+  "id": "optiop-telopi-app",
+  "autoEnabled": true,
+  "info": {
+    "keywords": ["app", "telopi", "cardinality", "home", "scenes"],
+    "description": "Telopi inside your Grafana: a home page that takes you where you need to go, and a cardinality explorer for your metrics",
+    "author": {
+      "name": "Optiop"
+    },
+    "logos": {
+      "small": "img/logo.svg",
+      "large": "img/logo.svg"
+    },
+    "screenshots": [],
+    "version": "%VERSION%",
+    "updated": "%TODAY%"
+  },
+  "includes": [
+    {
+      "type": "page",
+      "name": "Home",
+      "path": "/a/%PLUGIN_ID%/home",
+      "addToNav": true,
+      "defaultNav": true
+    },
+    {
+      "type": "page",
+      "name": "Cardinality",
+      "path": "/a/%PLUGIN_ID%/cardinality",
+      "addToNav": true
+    }
+  ],
+  "dependencies": {
+    "grafanaDependency": ">=13.2.0",
+    "plugins": []
+  }
+}

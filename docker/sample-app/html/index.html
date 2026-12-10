@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Telopi Shop – RUM sample app</title>
+    <style>
+      body {
+        font-family: system-ui, sans-serif;
+        max-width: 720px;
+        margin: 40px auto;
+        padding: 0 16px;
+        color: #222;
+      }
+      nav a {
+        margin-right: 12px;
+      }
+      button {
+        margin: 4px 8px 4px 0;
+        padding: 8px 12px;
+        cursor: pointer;
+      }
+      pre {
+        background: #f4f4f6;
+        padding: 12px;
+        min-height: 40px;
+      }
+      .hint {
+        color: #666;
+        font-size: 14px;
+      }
+    </style>
+
+    <!-- Grafana Faro Web SDK and its tracing add-on, loaded from the CDN. -->
+    <script src="https://unpkg.com/@grafana/faro-web-sdk@2.16.0/dist/bundle/faro-web-sdk.iife.js"></script>
+    <script src="https://unpkg.com/@grafana/faro-web-tracing@2.16.0/dist/bundle/faro-web-tracing.iife.js"></script>
+    <script>
+      // The Faro receiver in Alloy (see docker/alloy/config.alloy).
+      const FARO_URL = 'http://localhost:12347/collect';
+
+      window.GrafanaFaroWebSdk.initializeFaro({
+        url: FARO_URL,
+        app: {
+          name: 'telopi-web',
+          version: '1.0.0',
+          environment: 'production',
+        },
+        instrumentations: [
+          ...window.GrafanaFaroWebSdk.getWebInstrumentations({ captureConsole: true }),
+          new window.GrafanaFaroWebTracing.TracingInstrumentation(),
+        ],
+      });
+    </script>
+  </head>
+  <body>
+    <h1>Telopi Shop</h1>
+    <p class="hint">
+      A sample page instrumented with the Grafana Faro Web SDK. Page loads, Web Vitals, errors, logs and traced requests
+      are sent to Alloy, which forwards them to Loki and Tempo.
+    </p>
+
+    <nav>
+      <a href="/">Home</a>
+      <a href="/products">Products</a>
+      <a href="/checkout">Checkout</a>
+    </nav>
+    <h2 id="route"></h2>
+
+    <h3>Generate telemetry</h3>
+    <button id="fetch-ok">Fetch products</button>
+    <button id="fetch-500">Call a broken API</button>
+    <button id="throw">Throw a JavaScript error</button>
+    <button id="reject">Unhandled promise rejection</button>
+    <button id="event">Send a custom event</button>
+    <button id="slow">Block the main thread (bad INP)</button>
+    <button id="shift">Cause a layout shift (bad CLS)</button>
+
+    <pre id="out"></pre>
+
+    <script>
+      const rum = window.GrafanaFaroWebSdk.faro;
+      const out = document.getElementById('out');
+      const show = (msg) => (out.textContent = msg);
+
+      document.getElementById('route').textContent = 'Page: ' + location.pathname;
+
+      document.getElementById('fetch-ok').onclick = async () => {
+        const res = await fetch('/api/products');
+        show('GET /api/products → ' + res.status + '\n' + (await res.text()));
+        rum.api.pushLog(['Loaded products'], { level: 'info' });
+      };
+
+      document.getElementById('fetch-500').onclick = async () => {
+        const res = await fetch('/api/broken');
+        show('GET /api/broken → ' + res.status);
+        rum.api.pushError(new Error('Products API returned ' + res.status));
+      };
+
+      document.getElementById('throw').onclick = () => {
+        show('Threw: TypeError');
+        const cart = undefined;
+        cart.items.push('coffee'); // TypeError, caught by Faro's error instrumentation
+      };
+
+      document.getElementById('reject').onclick = () => {
+        show('Rejected a promise');
+        Promise.reject(new Error('Payment provider timed out'));
+      };
+
+      document.getElementById('event').onclick = () => {
+        rum.api.pushEvent('add_to_cart', { product: 'coffee', price: '4.50' });
+        show('Sent event add_to_cart');
+      };
+
+      document.getElementById('slow').onclick = () => {
+        const end = Date.now() + 600;
+        while (Date.now() < end) {
+          // busy-wait to delay the next paint
+        }
+        show('Blocked the main thread for 600 ms');
+      };
+
+      document.getElementById('shift').onclick = () => {
+        const banner = document.createElement('div');
+        banner.style.cssText = 'height:160px;background:#ffd54f;margin:8px 0';
+        banner.textContent = 'Late banner that pushes content down';
+        document.body.insertBefore(banner, document.querySelector('h1'));
+        show('Inserted a banner above the content');
+      };
+    </script>
+  </body>
+</html>

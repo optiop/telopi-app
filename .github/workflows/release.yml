@@ -1,0 +1,71 @@
+---
+# Releases the plugin privately: a tag vX.Y.Z builds it, packages
+# <plugin id>-X.Y.Z.zip with its SHA-256, and publishes both as the GitHub
+# release vX.Y.Z of this repository. Telopi's Grafana installs it from there
+# (optiop/gaas, Hetzner README "Grafana plugins"), pinned by version and hash.
+#
+# It replaces create-plugin's release workflow, whose Grafana plugin
+# validator is for the public plugin catalog: it fails a plugin whose id is
+# not a Grafana Cloud organization's, and this plugin is never published there.
+name: Release
+
+on:  # yamllint disable-line rule:truthy
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  release:
+    runs-on: ${{ vars.RUNNER || 'ubuntu-latest' }}
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install, check and build
+        run: |
+          npm ci
+          npm run typecheck
+          npm run lint
+          npm run test:ci
+          npm run build
+
+      - name: Package
+        id: package
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          id=$(jq -r .id dist/plugin.json)
+          version=$(jq -r .info.version dist/plugin.json)
+          if [ "v${version}" != "${TAG}" ]; then
+            echo "::error::Tag ${TAG} does not match the plugin version ${version} (package.json)."
+            exit 1
+          fi
+          archive="${id}-${version}.zip"
+          # Grafana expects the plugin in a directory named after its id.
+          mv dist "${id}"
+          zip -qr "${archive}" "${id}"
+          sha256sum "${archive}" > "${archive}.sha256"
+          cat "${archive}.sha256"
+          # The release notes: this version's section of CHANGELOG.md.
+          awk -v v="${version}" '$0 ~ "^## "v" " {p=1; next} /^## / {p=0} p' CHANGELOG.md > notes.md
+          echo "archive=${archive}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+        run: |
+          gh release create "${TAG}" "${ARCHIVE}" "${ARCHIVE}.sha256" \
+            --repo "${GITHUB_REPOSITORY}" --verify-tag \
+            --title "Real User Monitoring ${TAG}" --notes-file notes.md

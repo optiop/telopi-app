@@ -1,0 +1,78 @@
+// Receives telemetry from the Faro Web SDK in the browser and fans it out:
+// logs, events, exceptions and Web Vitals -> Loki, traces -> Tempo.
+faro.receiver "default" {
+  server {
+    listen_address       = "0.0.0.0"
+    listen_port          = 12347
+    cors_allowed_origins = ["*"]
+  }
+
+  // The sample app ships no source maps, and localhost:8080 is not reachable from inside this container.
+  sourcemaps {
+    download = false
+  }
+
+  extra_log_labels = {
+    source = "faro",
+  }
+
+  output {
+    logs   = [loki.process.faro.receiver]
+    traces = [otelcol.exporter.otlp.tempo.input]
+  }
+}
+
+// Promote a few low-cardinality fields to Loki labels, so the RUM app can
+// filter by app and environment and pick an entry type without parsing every line.
+loki.process "faro" {
+  stage.logfmt {
+    mapping = {
+      app         = "app_name",
+      environment = "app_environment",
+      kind        = "",
+    }
+  }
+
+  stage.labels {
+    values = {
+      app         = "",
+      environment = "",
+      kind        = "",
+    }
+  }
+
+  forward_to = [loki.write.default.receiver]
+}
+
+loki.write "default" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = "tempo:4317"
+    tls {
+      insecure = true
+    }
+  }
+}
+
+// Metrics about the stack itself (Alloy, Loki, Tempo, Mimir) -> Mimir.
+prometheus.scrape "stack" {
+  targets = [
+    {"__address__" = "localhost:12345", "job" = "alloy"},
+    {"__address__" = "loki:3100", "job" = "loki"},
+    {"__address__" = "tempo:3200", "job" = "tempo"},
+    {"__address__" = "mimir:9009", "job" = "mimir"},
+  ]
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.mimir.receiver]
+}
+
+prometheus.remote_write "mimir" {
+  endpoint {
+    url = "http://mimir:9009/api/v1/push"
+  }
+}

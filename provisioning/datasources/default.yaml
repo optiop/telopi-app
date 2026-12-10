@@ -1,0 +1,7 @@
+apiVersion: 1
+
+# Loki, Tempo and Mimir for the local stack are defined in docker-compose.yaml.
+datasources:
+  - name: gdev-testdata
+    isDefault: false
+    type: testdata

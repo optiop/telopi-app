@@ -1,0 +1,7 @@
+apiVersion: 1
+
+apps:
+  - type: 'optiop-telopi-app'
+    org_id: 1
+    org_name: 'optiop'
+    disabled: false
