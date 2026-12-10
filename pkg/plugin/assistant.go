@@ -28,7 +28,7 @@ const (
 	DefaultTokenPath = "/var/run/secrets/telopi-assistant/token"
 
 	maxQuestion    = 300 // runes sent to the API
-	maxText        = 600 // runes of the model's answer shown
+	maxText        = 400 // runes of the model's answer shown (the API caps it at 400)
 	maxSuggestions = 4
 	maxTitle       = 80
 	maxWhy         = 200

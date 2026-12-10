@@ -227,7 +227,9 @@ export const MAX_QUESTION = 300;
  * The fixed text Telopi's API answers for a question unrelated to Telopi, Grafana or
  * observability (optiop/gaas, internal/assistant). It is shown alone, without suggestions.
  */
-export const OFF_TOPIC_TEXT = 'I can only answer questions about Telopi, Grafana and observability.';
+// Must equal assistant.Refusal in optiop/gaas services/internal/assistant/assistant.go.
+export const OFF_TOPIC_TEXT =
+  "I can only help with Telopi and your observability data: finding metrics, logs and traces, dashboards, alerts, cardinality, and where Telopi's settings are.";
 
 /** A question needs at least one letter (any script) to be worth asking. */
 export const hasLetters = (q: string) => /\p{L}/u.test(q);
@@ -265,7 +267,7 @@ export async function ask(question: string): Promise<Reply> {
       return fallback();
     }
     const body = res.data as { text?: unknown; suggestions?: unknown };
-    const text = isString(body.text) ? body.text.trim().slice(0, 600) : '';
+    const text = isString(body.text) ? body.text.trim().slice(0, 400) : '';
     if (text === OFF_TOPIC_TEXT) {
       return { text, suggestions: [], offTopic: true };
     }
