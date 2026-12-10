@@ -1,9 +1,9 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { css } from '@emotion/css';
 import { GrafanaTheme2, locationUtil } from '@grafana/data';
 import { config, getBackendSrv } from '@grafana/runtime';
 import { Button, Icon, IconName, Input, LinkButton, Stack, Text, TextLink, useStyles2 } from '@grafana/ui';
-import { Destination, EXAMPLES, Suggestion, answer, searchTerms } from './assistant';
+import { Destination, EXAMPLES, Reply, Suggestion, ask as askTelopi, searchTerms } from './assistant';
 import { findDataSource } from '../../dataSources';
 import { exploreUrl } from '../../explore';
 import { PLUGIN_BASE_URL, ROUTES, RUM_APP_ID } from '../../constants';
@@ -172,14 +172,26 @@ function Ask() {
   const s = useStyles2(getStyles);
   const [text, setText] = useState('');
   const [asked, setAsked] = useState('');
+  const [reply, setReply] = useState<Reply | undefined>(undefined);
+  // Only the latest question's answer is shown, however the calls finish.
+  const latest = useRef(0);
   // Only the suggestions this Grafana can act on: no RUM link without the RUM app, no new dashboard for a Viewer.
-  const suggestions = useMemo(() => answer(asked).filter((sg) => hrefFor(sg.to)), [asked]);
+  const suggestions = useMemo(() => (reply?.suggestions ?? []).filter((sg) => hrefFor(sg.to)), [reply]);
   const terms = useMemo(() => searchTerms(asked), [asked]);
   const matches = useMatches(terms);
+  const loading = Boolean(asked) && !reply;
 
   const ask = (q: string) => {
     setText(q);
     setAsked(q);
+    setReply(undefined);
+    const id = ++latest.current;
+    // Claude through Telopi's API when the tenant has AI on; keyword answers otherwise.
+    askTelopi(q).then((r) => {
+      if (id === latest.current) {
+        setReply(r);
+      }
+    });
   };
 
   return (
@@ -213,7 +225,22 @@ function Ask() {
         ))}
       </Stack>
       {asked && (
-        <div className={s.answers}>
+        <div className={s.answers} aria-busy={loading}>
+          {loading && (
+            <div className={s.cardText}>
+              <Icon name="spinner" /> Thinking…
+            </div>
+          )}
+          {/* The model's answer is plain text: React escapes it, nothing is parsed as HTML or markdown. */}
+          {reply?.text && (
+            <div className={s.modelText}>
+              <Icon name="ai" className={s.cardIcon} />
+              <div>
+                <div>{reply.text}</div>
+                <div className={s.cardText}>Answered by Claude. Check before you act on it.</div>
+              </div>
+            </div>
+          )}
           {suggestions.map((sg) => (
             <SuggestionRow key={sg.title} s={sg} />
           ))}
@@ -228,7 +255,7 @@ function Ask() {
               </LinkButton>
             </div>
           ))}
-          {!suggestions.length && !matches.length && (
+          {!loading && !reply?.text && !suggestions.length && !matches.length && (
             <div className={s.cardText}>
               Nothing matched “{asked}”. Try Explore, or search{' '}
               <TextLink href={internal(`/dashboards?query=${encodeURIComponent(asked)}`)} inline>
@@ -358,6 +385,13 @@ const getStyles = (theme: GrafanaTheme2) => ({
     border: `1px solid ${theme.colors.border.weak}`,
   }),
   askRow: css({ display: 'flex', gap: theme.spacing(1) }),
+  modelText: css({
+    display: 'flex',
+    gap: theme.spacing(1.5),
+    alignItems: 'flex-start',
+    whiteSpace: 'pre-line',
+    padding: theme.spacing(1.5, 2),
+  }),
   answers: css({ display: 'flex', flexDirection: 'column', gap: theme.spacing(1), marginTop: theme.spacing(1) }),
   suggestion: css({
     display: 'flex',

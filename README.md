@@ -9,14 +9,37 @@ It is a [Grafana Scenes](https://grafana.com/developers/scenes) app plugin,
 
 - **Home**, the default page: "Ask Telopi" takes a question to the right place
   (Explore, a dashboard, alerting, an app, or the Telopi panel), then cards for
-  daily work and the tenant's dashboards. `src/pages/Home/assistant.ts` holds
-  the rules; it matches keywords and never calls a model.
+  daily work and the tenant's dashboards. `ask()` in `src/pages/Home/assistant.ts`
+  posts the question to the plugin's backend (`POST /ask`), which asks Claude
+  through Telopi's API; on anything but a 200 the page falls back to the keyword
+  rules in the same file. Either way it only offers the destinations listed there.
 - **Cardinality**: the tenant's metrics and labels by active series, read from
   Mimir's cardinality API through the Grafana's Mimir data source
   (`/api/datasources/proxy/uid/<uid>/api/v1/cardinality/...`). The data source
   sends the tenant's `X-Scope-OrgID`, so a Grafana sees only its own tenant.
   Mimir must have `cardinality_analysis_enabled` for the tenant. Drop rules are
   set in the Telopi panel's Data policy.
+
+## Backend: "Ask Telopi" with Claude
+
+`pkg/plugin/assistant.go` (Go, `grafana-plugin-sdk-go`, built with mage) serves
+the resource route `POST /api/plugins/optiop-telopi-app/resources/ask`:
+
+- body `{"question": "..."}`; it sends at most 300 characters and the user's
+  login to `http://api.telopi.svc.cluster.local:8093/assistant/ask`
+  (`TELOPI_ASSISTANT_URL` overrides it), 10 s timeout;
+- it authenticates with the Grafana pod's projected ServiceAccount token
+  (audience `telopi-assistant`) read from `/var/run/secrets/telopi-assistant/token`
+  on every call. The tenant chart mounts it when `grafana.assistant.enabled` is
+  true (optiop/gaas); without the file the route answers 503 at once;
+- it returns `{"text", "suggestions"}` with plain text (at most 600 characters)
+  and at most four suggestions whose destination is one of the kinds in
+  `assistant.ts` (routes only `/dashboard/new` and `/alerting/list`); it passes
+  403 (`ai-not-enabled`), 429 (with `Retry-After`) and 503 through, and answers
+  502 for anything else. The page falls back to keywords on all of them.
+
+Telopi's API decides whether a tenant may use AI (play always; a customer only
+after its organization opted in) and caps calls per day.
 
 The Telopi panel's address follows the Grafana's host (`src/telopiPanel.ts`):
 a host under `stage.telopi.com` links to stage, anything else to prod.
@@ -28,13 +51,18 @@ npm ci
 npm run dev        # rebuilds into dist/ on change
 npm run server     # Grafana (Telopi's image), Mimir, Loki and Tempo on localhost:3000
 npm run typecheck && npm run lint && npm run test:ci
+go test ./pkg/...  # or: mage test
+mage build:linux build:linuxARM64   # the backend into dist/, after npm run build
 ```
+
+Locally the backend has no token, so Home answers by keyword. To try the model
+path, point `TELOPI_ASSISTANT_URL` at an API and mount a token file.
 
 ## Release
 
 Bump `version` in `package.json`, add its section to `CHANGELOG.md`, merge, then
-push the tag `vX.Y.Z`. The *Release* workflow builds the plugin and publishes
-`optiop-telopi-app-X.Y.Z.zip` with its SHA-256 as the GitHub release. Telopi's
+push the tag `vX.Y.Z`. The _Release_ workflow builds the plugin and publishes
+`optiop-telopi-app-X.Y.Z.zip` (frontend and the Linux amd64/arm64 backend) with its SHA-256 as the GitHub release. Telopi's
 tenant Grafanas install it from there, pinned by version (optiop/gaas,
 `grafana.plugins` in a tenant's values; the Hetzner README, "Grafana plugins").
 The repository is public because Grafana's installer cannot send a token.

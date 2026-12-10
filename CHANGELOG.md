@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.2.0 (unreleased)
+
+"Ask Telopi" answers with Claude through Telopi's API (PLT-319, PR_LINK).
+
+- The plugin has a Go backend (`gpx_telopi_app`, Linux amd64 and arm64) with one
+  resource route, `POST /ask`. It sends the question (at most 300 characters) and
+  the user's login to Telopi's API (`http://api.telopi.svc.cluster.local:8093/assistant/ask`,
+  or `TELOPI_ASSISTANT_URL`), with the Grafana pod's projected ServiceAccount
+  token from `/var/run/secrets/telopi-assistant/token`, read on every call. No
+  token file: 503 at once. 10 s timeout. It keeps only destinations the Home
+  page knows and passes 403 (AI not enabled), 429 and 503 through.
+- Home shows "Thinking…", then the model's short answer as plain text and its
+  suggestions, filtered as before (no RUM link without the RUM app, no new
+  dashboard for a Viewer). On anything but a usable 200 it falls back to the
+  keyword answers, without text.
+- The release zip now holds the backend binaries; a Grafana must allow the
+  unsigned backend plugin to load it.
+
 ## 0.1.0 (2026-12-10)
 
 First version: Telopi inside the customer's Grafana (PLT-199, PLT-319).
