@@ -224,16 +224,20 @@ export const ASK_URL = '/api/plugins/optiop-telopi-app/resources/ask';
 export const MAX_QUESTION = 300;
 
 /**
- * The fixed text Telopi's API answers for a question unrelated to Telopi, Grafana or
- * observability (optiop/gaas, internal/assistant). It is shown alone, without suggestions.
+ * The fixed texts Telopi's API answers for a question unrelated to Telopi or Grafana
+ * (optiop/gaas, internal/assistant). Shown alone, without suggestions, as OFF_TOPIC_PLAIN.
+ * The first is the API's sentence before PLT-331, the second assistant.Refusal since then
+ * (optiop/gaas#1240); keep both until every environment runs the second.
  */
-// Must equal assistant.Refusal in optiop/gaas services/internal/assistant/assistant.go.
-export const OFF_TOPIC_TEXT =
-  "I can only help with Telopi and your observability data: finding metrics, logs and traces, dashboards, alerts, cardinality, and where Telopi's settings are.";
+export const OFF_TOPIC_TEXTS = [
+  "I can only help with Telopi and your observability data: finding metrics, logs and traces, dashboards, alerts, cardinality, and where Telopi's settings are.",
+  'I can only help with Telopi: finding your data, dashboards and alerts, what costs you the most, and where your settings are.',
+];
+/** The API's sentence before PLT-331, kept for the tests and older APIs. */
+export const OFF_TOPIC_TEXT = OFF_TOPIC_TEXTS[0];
 
-/** What the chat shows instead of OFF_TOPIC_TEXT, in plain words for people who are not engineers. */
-export const OFF_TOPIC_PLAIN =
-  "I can only help with Telopi and the data you send to it: your dashboards, alerts, errors, what costs you the most, and where Telopi's settings are.";
+/** What the chat shows for either of OFF_TOPIC_TEXTS: the API's own plain sentence. */
+export const OFF_TOPIC_PLAIN = OFF_TOPIC_TEXTS[1];
 
 /** A question needs at least one letter (any script) to be worth asking. */
 export const hasLetters = (q: string) => /\p{L}/u.test(q);
@@ -272,7 +276,7 @@ export async function ask(question: string): Promise<Reply> {
     }
     const body = res.data as { text?: unknown; suggestions?: unknown };
     const text = isString(body.text) ? body.text.trim().slice(0, 400) : '';
-    if (text === OFF_TOPIC_TEXT) {
+    if (OFF_TOPIC_TEXTS.includes(text)) {
       return { text, suggestions: [], offTopic: true };
     }
     const suggestions: Suggestion[] = [];
