@@ -1,8 +1,8 @@
-# Telopi
+# Telopi AI
 
-Telopi inside your Grafana.
+Telopi AI in your Grafana.
 
-- **Home**: ask Telopi where to go, and find Explore, your dashboards, alerting and Telopi's apps. Answers come from Claude when your organization has turned on AI, otherwise from keywords.
-- **Cardinality**: which metrics and labels make up your active series, the main driver of cost.
+- **Chat**: ask a question in your own words, and Telopi AI answers and shows you where to go. Answers come from Claude when your organization has turned on AI; otherwise you get a list of places that may help.
+- **Usage**: see which data costs you the most, and what you could stop sending.
 
-Billing, plan, keys and members stay in the Telopi panel.
+Your plan, bills, keys and team members stay in the Telopi panel.

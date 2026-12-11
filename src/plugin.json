@@ -1,14 +1,14 @@
 {
   "$schema": "https://raw.githubusercontent.com/grafana/grafana/main/docs/sources/developers/plugins/plugin.schema.json",
   "type": "app",
-  "name": "Telopi",
+  "name": "Telopi AI",
   "id": "optiop-telopi-app",
   "autoEnabled": true,
   "backend": true,
   "executable": "gpx_telopi_app",
   "info": {
-    "keywords": ["app", "telopi", "cardinality", "home", "scenes"],
-    "description": "Telopi inside your Grafana: a home page that takes you where you need to go, and a cardinality explorer for your metrics",
+    "keywords": ["app", "telopi", "ai", "chat", "usage", "costs"],
+    "description": "Telopi AI in your Grafana: ask questions in plain words, and see which data costs you the most",
     "author": {
       "name": "Optiop"
     },
@@ -23,15 +23,15 @@
   "includes": [
     {
       "type": "page",
-      "name": "Home",
-      "path": "/a/%PLUGIN_ID%/home",
+      "name": "Chat",
+      "path": "/a/%PLUGIN_ID%/chat",
       "addToNav": true,
       "defaultNav": true
     },
     {
       "type": "page",
-      "name": "Cardinality",
-      "path": "/a/%PLUGIN_ID%/cardinality",
+      "name": "Usage",
+      "path": "/a/%PLUGIN_ID%/usage",
       "addToNav": true
     }
   ],

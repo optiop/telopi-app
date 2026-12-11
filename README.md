@@ -5,22 +5,33 @@ billing, plan, keys, members and connecting sources stay in the Telopi panel
 (`telopi.com/app`, `stage.telopi.com/app` on stage).
 
 It is a [Grafana Scenes](https://grafana.com/developers/scenes) app plugin,
-`optiop-telopi-app`, with two pages:
+`optiop-telopi-app`, shown in Grafana's menu as **Telopi AI**, with two pages:
 
-- **Home**, the default page: "Ask Telopi" takes a question to the right place
-  (Explore, a dashboard, alerting, an app, or the Telopi panel), then cards for
-  daily work and the tenant's dashboards. `ask()` in `src/pages/Home/assistant.ts`
-  posts the question to the plugin's backend (`POST /ask`), which asks Claude
-  through Telopi's API; on anything but a 200 the page falls back to the keyword
-  rules in the same file. Either way it only offers the destinations listed there.
-- **Cardinality**: the tenant's metrics and labels by active series, read from
-  Mimir's cardinality API through the Grafana's Mimir data source
-  (`/api/datasources/proxy/uid/<uid>/api/v1/cardinality/...`). The data source
-  sends the tenant's `X-Scope-OrgID`, so a Grafana sees only its own tenant.
-  Mimir must have `cardinality_analysis_enabled` for the tenant. Drop rules are
-  set in the Telopi panel's Data policy.
+- **Chat**, the default page (`/a/optiop-telopi-app/chat`; the old `/home`
+  redirects there): only a chat box that looks like Claude's. Empty, it greets
+  ("How can I help you today?") with example questions as chips; once used, it
+  shows the thread (the user's messages right-aligned in a bubble, Telopi AI's
+  answers left-aligned as plain text with its suggestions as link cards), a
+  "Thinking…" indicator, and a growing input at the bottom (Enter sends,
+  Shift+Enter is a new line). `ask()` in `src/pages/Chat/assistant.ts` posts
+  each question to the plugin's backend (`POST /ask`), which asks Claude through
+  Telopi's API; on anything but a 200 the page falls back to the keyword rules in
+  the same file. Either way it only offers the destinations listed there. The API
+  answers each question on its own: the thread lives only in the page's state,
+  and nothing claims the assistant remembers earlier messages. "New chat" clears it.
+- **Usage** (`/a/optiop-telopi-app/usage`; the old `/cardinality` redirects
+  there, and the API's `{kind: "app", page: "cardinality"}` opens it): which data
+  costs the most, from Mimir's cardinality API read through the Grafana's Mimir
+  data source (`/api/datasources/proxy/uid/<uid>/api/v1/cardinality/...`). The
+  data source sends the tenant's `X-Scope-OrgID`, so a Grafana sees only its own
+  tenant. Mimir must have `cardinality_analysis_enabled` for the tenant. On the
+  page, series are "data streams", metric names "measurements" and labels "tags";
+  dropping data is set in the Telopi panel's Data policy.
 
-## Backend: "Ask Telopi" with Claude
+Everything the app shows is written in plain, everyday words for managers (the
+hard rule in `CLAUDE.md`, PLT-331).
+
+## Backend: Telopi AI answers with Claude
 
 `pkg/plugin/assistant.go` (Go, `grafana-plugin-sdk-go`, built with mage) serves
 the resource route `POST /api/plugins/optiop-telopi-app/resources/ask`:
@@ -45,14 +56,16 @@ the resource route `POST /api/plugins/optiop-telopi-app/resources/ask`:
   the API's error bodies: a 403 reason other than `ai-not-enabled` becomes
   `forbidden`, and a non-numeric `Retry-After` is dropped.
 
-On the page, the input and the Ask button are off while a question is in flight,
-and the button stays off for 5 seconds after each answer (it shows the seconds
-left; after a 429, the wait, up to a minute). The input stops at 300 characters
-and shows a counter. On 429 the box says "Too many questions, try again in N s"
-and shows the keyword answers. The model's text is shown as plain text only
+On the Chat page, nothing can be sent while a question is in flight, and the
+send button stays off for 5 seconds after each answer (the note under the box
+says "You can ask again in N seconds"; after a 429, the wait, up to a minute).
+The input stops at 300 characters and shows a counter from 250. On 429 the
+answer says "You asked many questions in a short time. Please try again in N
+seconds." with the keyword answers. The model's text is shown as plain text only
 (no HTML, Markdown or links). When the API declines an unrelated question with
 its fixed text (`OFF_TOPIC_TEXT` in `assistant.ts`, which must match
-optiop/gaas), the box shows that text alone, without suggestions or dashboards.
+optiop/gaas), the chat shows a plain-words version (`OFF_TOPIC_PLAIN`) alone,
+without suggestions or dashboards.
 
 Telopi's API decides whether a tenant may use AI (play always; a customer only
 after its organization opted in), refuses questions unrelated to Telopi, Grafana
@@ -72,7 +85,7 @@ go test ./pkg/...  # or: mage test
 mage build:linux build:linuxARM64   # the backend into dist/, after npm run build
 ```
 
-Locally the backend has no token, so Home answers by keyword. To try the model
+Locally the backend has no token, so Chat answers by keyword. To try the model
 path, point `TELOPI_ASSISTANT_URL` at an API and mount a token file.
 
 ## Release
