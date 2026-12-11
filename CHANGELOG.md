@@ -1,5 +1,34 @@
 # Changelog
 
+## Unreleased
+
+Telopi AI: a Claude-like chat and a plain-words Usage page (PLT-331).
+
+- The app is called "Telopi AI" in Grafana's menu (`plugin.json` name,
+  description and keywords; Grafana must be restarted to pick it up).
+- **Chat** replaces Home and is the default page: only a chat box like
+  Claude's, a greeting with example questions when empty, a thread of questions
+  and answers with link cards, "Thinking…" while waiting, a growing input
+  (Enter sends, Shift+Enter is a new line), a round send button, "New chat",
+  and the note "Telopi AI does not remember earlier questions and can make
+  mistakes. Please check important answers." (the wait after each answer shows
+  on a line of its own). When an answer arrives, its question scrolls to the
+  top so the answer reads from its start; an answer that arrives after "New
+  chat" is dropped and does not pause the new chat. The cards and dashboard lists are gone.
+  The ask flow is unchanged: the backend call, the keyword fallback, the
+  cooldown and the 429 handling, plain text only. Each question is still
+  answered on its own.
+- **Usage** replaces Cardinality: same numbers, plain words ("What costs you
+  the most", data streams, measurements, tags, "How many different ones",
+  "Share of the total", a one-line hint on what a measurement and a tag are).
+  Errors show fixed plain words; the technical detail goes to the browser
+  console. The stop-sending tooltip says "Data rules", as the chat does.
+- Old links keep working: `/home` goes to Chat and `/cardinality` to Usage; the
+  API's `cardinality` destination opens Usage.
+- Every word the app shows is plain, everyday language: the keyword answers,
+  errors, the off-topic answer (shown as `OFF_TOPIC_PLAIN`) and the wait notes
+  ("42 seconds"). `CLAUDE.md`, `AGENTS.md` and `GEMINI.md` make this a hard rule.
+
 ## 0.2.0 (unreleased)
 
 "Ask Telopi" answers with Claude through Telopi's API (PLT-319, [#8](https://github.com/optiop/telopi-app/pull/8)).

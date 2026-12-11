@@ -22,10 +22,10 @@ const LIMITS = [10, 20, 50].map((n) => ({ label: `Top ${n}`, value: n }));
 const fmt = (n: number) => n.toLocaleString();
 const pct = (x: number) => `${(x * 100).toFixed(x < 0.01 ? 2 : 1)}%`;
 
+/** Always the same plain words on screen; the technical detail goes to the browser console only. */
 function errorText(e: unknown): string {
-  const err = e as { status?: number; data?: { message?: string; error?: string } };
-  const detail = err?.data?.message ?? err?.data?.error;
-  return `${err?.status ? `HTTP ${err.status}: ` : ''}${detail ?? 'Mimir did not answer.'}`;
+  console.error('Telopi AI usage:', e);
+  return 'We could not get your usage numbers just now. Please try again in a minute. If it keeps happening, tell your Telopi contact.';
 }
 
 function Bar({ value }: { value: number }) {
@@ -37,7 +37,7 @@ function Bar({ value }: { value: number }) {
   );
 }
 
-/** The labels behind one metric's series, loaded when its row is opened. */
+/** The tags behind one measurement's data streams, loaded when its row is opened. */
 function MetricLabels({ uid, metric, series }: { uid: string; metric: string; series: number }) {
   const s = useStyles2(getStyles);
   const [data, setData] = useState<LabelNamesResponse>();
@@ -54,26 +54,26 @@ function MetricLabels({ uid, metric, series }: { uid: string; metric: string; se
   }, [uid, metric]);
   if (error) {
     return (
-      <Alert severity="warning" title="Could not load its labels">
+      <Alert severity="warning" title="Could not load its tags">
         {error}
       </Alert>
     );
   }
   if (!data) {
-    return <LoadingPlaceholder text="Loading its labels…" />;
+    return <LoadingPlaceholder text="Loading its tags…" />;
   }
   const labels = data.cardinality.filter((l) => l.label_name !== '__name__');
   return (
     <div className={s.detail}>
       <Text variant="bodySmall" color="secondary">
-        {fmt(series)} series. The labels with the most distinct values multiply them; dropping or aggregating one of
-        these is usually the cheapest fix.
+        {fmt(series)} data streams. The tags with the most different values multiply them. Removing one of these tags is
+        usually the cheapest way to save.
       </Text>
       <table className={s.table}>
         <thead>
           <tr>
-            <th>Label</th>
-            <th className={s.num}>Distinct values</th>
+            <th>Tag</th>
+            <th className={s.num}>How many different ones</th>
           </tr>
         </thead>
         <tbody>
@@ -89,7 +89,7 @@ function MetricLabels({ uid, metric, series }: { uid: string; metric: string; se
   );
 }
 
-export function CardinalityView() {
+export function UsageView() {
   const s = useStyles2(getStyles);
   const ds = findDataSource('prometheus');
   const [limit, setLimit] = useState(20);
@@ -134,7 +134,7 @@ export function CardinalityView() {
   };
 
   if (!ds) {
-    return <Alert title="No metrics data source">This Grafana has no Prometheus or Mimir data source to read.</Alert>;
+    return <Alert title="Nothing to show yet">This Grafana has no place to read your numbers from yet.</Alert>;
   }
 
   const total = metrics?.series_count_total ?? 0;
@@ -144,8 +144,8 @@ export function CardinalityView() {
     <div className={s.page}>
       <Stack justifyContent="space-between" alignItems="center" wrap="wrap">
         <Text color="secondary">
-          Active series in {ds.name}, for this Grafana only. Every series is billed and stored, so the biggest metrics
-          below are where savings are.
+          How much data you send right now, for this Grafana only. A data stream is one thing being measured, such as
+          the memory of one server. You pay for every data stream, so the biggest items below are where you can save.
         </Text>
         <Stack gap={1}>
           <RadioButtonGroup
@@ -157,51 +157,55 @@ export function CardinalityView() {
             }}
             size="sm"
           />
-          <IconButton name="sync" tooltip="Reload" onClick={load} />
+          <IconButton name="sync" tooltip="Refresh" onClick={load} />
         </Stack>
       </Stack>
 
       {error && (
-        <Alert severity="error" title="Mimir's cardinality API did not answer">
+        <Alert severity="error" title="Could not load your usage">
           {error}
         </Alert>
       )}
 
-      {loading && !metrics && <LoadingPlaceholder text="Counting your series…" />}
+      {loading && !metrics && <LoadingPlaceholder text="Counting your data…" />}
 
       {metrics && labels && (
         <>
           <div className={s.stats}>
             <div className={s.stat}>
               <div className={s.statValue}>{fmt(total)}</div>
-              <div className={s.statLabel}>active series</div>
+              <div className={s.statLabel}>data streams right now</div>
             </div>
             <div className={s.stat}>
               <div className={s.statValue}>{fmt(names?.label_values_count ?? 0)}</div>
-              <div className={s.statLabel}>metric names</div>
+              <div className={s.statLabel}>kinds of measurements</div>
             </div>
             <div className={s.stat}>
               <div className={s.statValue}>{fmt(labels.label_names_count)}</div>
-              <div className={s.statLabel}>label names</div>
+              <div className={s.statLabel}>kinds of tags</div>
             </div>
             <div className={s.stat}>
               <div className={s.statValue}>
                 {pct(share(names?.cardinality.slice(0, 10).reduce((a, c) => a + c.series_count, 0) ?? 0, total))}
               </div>
-              <div className={s.statLabel}>of series in the top 10 metrics</div>
+              <div className={s.statLabel}>of your data is in the top 10 measurements</div>
             </div>
           </div>
 
           <section>
             <Text element="h2" variant="h4">
-              Metrics with the most series
+              What costs you the most
+            </Text>
+            <Text variant="bodySmall" color="secondary">
+              A measurement is one thing being tracked, such as a server&apos;s memory. Tags are the details attached to
+              it, such as the server name.
             </Text>
             <table className={s.table}>
               <thead>
                 <tr>
                   <th className={s.rank}>#</th>
-                  <th>Metric</th>
-                  <th className={s.num}>Series</th>
+                  <th>Measurement</th>
+                  <th className={s.num}>Data streams</th>
                   <th className={s.shareCol}>Share</th>
                   <th />
                 </tr>
@@ -216,7 +220,7 @@ export function CardinalityView() {
                         <td className={s.mono}>
                           <IconButton
                             name={isOpen ? 'angle-down' : 'angle-right'}
-                            aria-label={isOpen ? 'Hide labels' : 'Show labels'}
+                            aria-label={isOpen ? 'Hide its tags' : 'Show its tags'}
                             onClick={() => setOpen(isOpen ? undefined : m.label_value)}
                           />
                           {m.label_value}
@@ -236,7 +240,7 @@ export function CardinalityView() {
                             icon="compass"
                             href={locationUtil.assureBaseUrl(exploreUrl(ds.uid, m.label_value))}
                           >
-                            Explore
+                            View
                           </LinkButton>
                           <LinkButton
                             size="sm"
@@ -245,9 +249,9 @@ export function CardinalityView() {
                             icon="trash-alt"
                             href={telopiPanelUrl('data-policy')}
                             target="_blank"
-                            tooltip="Drop rules are set in the Telopi panel's Data policy, by owners and admins"
+                            tooltip="Owners and admins can stop sending this in the Telopi panel, under Data rules"
                           >
-                            Drop…
+                            Stop sending…
                           </LinkButton>
                         </td>
                       </tr>
@@ -268,18 +272,19 @@ export function CardinalityView() {
 
           <section>
             <Text element="h2" variant="h4">
-              Labels with the most distinct values
+              Tags with the most different values
             </Text>
             <Text variant="bodySmall" color="secondary">
-              A label with many values (IDs, paths, pod names) multiplies every metric that carries it.
+              A tag with many different values (such as user IDs, web addresses or server names) multiplies everything
+              it is attached to.
             </Text>
             <table className={s.table}>
               <thead>
                 <tr>
                   <th className={s.rank}>#</th>
-                  <th>Label</th>
-                  <th className={s.num}>Distinct values</th>
-                  <th className={s.shareCol}>Share of all values</th>
+                  <th>Tag</th>
+                  <th className={s.num}>How many different ones</th>
+                  <th className={s.shareCol}>Share of the total</th>
                 </tr>
               </thead>
               <tbody>
@@ -309,7 +314,7 @@ export function CardinalityView() {
               icon="external-link-alt"
               onClick={() => window.open(telopiPanelUrl('usage'), '_blank')}
             >
-              Usage and billing in the Telopi panel
+              See your bill in the Telopi panel
             </Button>
           </Stack>
         </>
@@ -327,7 +332,7 @@ const getStyles = (theme: GrafanaTheme2) => ({
     background: theme.colors.background.secondary,
     border: `1px solid ${theme.colors.border.weak}`,
   }),
-  statValue: css({ fontSize: theme.typography.h2.fontSize, fontWeight: theme.typography.fontWeightMedium }),
+  statValue: css({ fontSize: theme.typography.xl.fontSize, fontWeight: theme.typography.fontWeightMedium }),
   statLabel: css({ color: theme.colors.text.secondary }),
   table: css({
     width: '100%',
@@ -347,7 +352,7 @@ const getStyles = (theme: GrafanaTheme2) => ({
   mono: css({ fontFamily: theme.typography.fontFamilyMonospace, wordBreak: 'break-all' }),
   muted: css({
     color: theme.colors.text.secondary,
-    fontSize: theme.typography.bodySmall.fontSize,
+    fontSize: theme.typography.sm.fontSize,
     whiteSpace: 'nowrap',
   }),
   actions: css({ whiteSpace: 'nowrap', textAlign: 'right !important' as 'right' }),

@@ -1,5 +1,5 @@
 import { of, throwError } from 'rxjs';
-import { ASK_URL, OFF_TOPIC_TEXT, answer, ask, toDestination } from './assistant';
+import { ASK_URL, OFF_TOPIC_TEXT, OFF_TOPIC_TEXTS, answer, ask, toDestination } from './assistant';
 
 const fetch = jest.fn();
 jest.mock('@grafana/runtime', () => ({
@@ -83,6 +83,11 @@ describe('ask', () => {
       })
     );
     expect(await ask('banana bread recipe')).toEqual({ text: OFF_TOPIC_TEXT, suggestions: [], offTopic: true });
+  });
+
+  it("marks the API's plain off-topic text (PLT-331) the same way", async () => {
+    fetch.mockReturnValue(reply(200, { text: OFF_TOPIC_TEXTS[1], suggestions: [] }));
+    expect(await ask('banana bread recipe')).toEqual({ text: OFF_TOPIC_TEXTS[1], suggestions: [], offTopic: true });
   });
 
   it('does not call the backend for a question without letters', async () => {
