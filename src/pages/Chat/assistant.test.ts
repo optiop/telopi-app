@@ -14,7 +14,7 @@ describe('answer', () => {
     expect(titles('Show me error logs')).toContain('Search your logs');
   });
   it('sends Kubernetes questions to the Kubernetes dashboards', () => {
-    expect(titles('Are my pods restarting?')).toEqual(['Kubernetes dashboards']);
+    expect(titles('Are my pods restarting?')).toEqual(['Your apps and servers']);
   });
   it('sends creating a dashboard to a new dashboard', () => {
     expect(titles('Create a dashboard')).toEqual(['New dashboard']);

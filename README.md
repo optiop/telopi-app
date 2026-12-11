@@ -26,7 +26,7 @@ It is a [Grafana Scenes](https://grafana.com/developers/scenes) app plugin,
   data source sends the tenant's `X-Scope-OrgID`, so a Grafana sees only its own
   tenant. Mimir must have `cardinality_analysis_enabled` for the tenant. On the
   page, series are "data streams", metric names "measurements" and labels "tags";
-  dropping data is set in the Telopi panel's Data policy.
+  dropping data is set in the Telopi panel's Data rules.
 
 Everything the app shows is written in plain, everyday words for managers (the
 hard rule in `CLAUDE.md`, PLT-331).

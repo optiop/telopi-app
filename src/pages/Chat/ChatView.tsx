@@ -334,7 +334,10 @@ export function ChatView() {
   const [focusKey, setFocusKey] = useState(0);
   const [remaining, startCooldown] = useCooldown();
   const nextId = useRef(0);
+  // Bumped by "New chat", so an answer that comes back afterwards does not pause the new chat.
+  const chat = useRef(0);
   const scroller = useRef<HTMLDivElement>(null);
+  const lastQuestion = useRef<HTMLDivElement>(null);
 
   const loading = turns.some((t) => !t.reply);
   // One question at a time, and a pause after each answer, so nobody can hammer the model.
@@ -346,11 +349,15 @@ export function ChatView() {
       return;
     }
     const id = ++nextId.current;
+    const thisChat = chat.current;
     setTurns((ts) => [...ts, { id, question: q.trim() }]);
     setText('');
     setFocusKey((k) => k + 1);
     // Claude through Telopi's API when the tenant has AI on; keyword answers otherwise.
     ask(q).then((reply) => {
+      if (chat.current !== thisChat) {
+        return;
+      }
       setTurns((ts) => ts.map((t) => (t.id === id ? { ...t, reply } : t)));
       // A 429 without a known wait (retryAfter 0) waits the minute the note shows.
       const wait =
@@ -362,28 +369,37 @@ export function ChatView() {
   };
 
   const newChat = () => {
+    chat.current++;
     setTurns([]);
     setText('');
     setFocusKey((k) => k + 1);
   };
 
-  // Show the newest message.
+  // While waiting, show the newest question at the bottom. Once its answer arrives, bring the
+  // question to the top so the answer is read from its start; links found later then sit below.
+  const last = turns[turns.length - 1];
+  const lastAnswered = Boolean(last?.reply);
   useEffect(() => {
-    const el = scroller.current;
-    if (el) {
-      el.scrollTop = el.scrollHeight;
+    if (!last) {
+      return;
     }
-  }, [turns]);
+    if (lastAnswered) {
+      lastQuestion.current?.scrollIntoView?.({ block: 'start' });
+    } else if (scroller.current) {
+      scroller.current.scrollTop = scroller.current.scrollHeight;
+    }
+  }, [last, lastAnswered]);
 
   const composer = (
     <Composer text={text} setText={setText} onSend={() => send(text)} canSend={!busy} focusKey={focusKey} />
   );
   const note = (
-    <p className={s.note}>
-      {remaining > 0 && !loading
-        ? `You can ask again in ${waitText(remaining)}.`
-        : 'Telopi AI answers each question on its own and can make mistakes. Check important answers.'}
-    </p>
+    <>
+      <p className={s.note}>
+        Telopi AI does not remember earlier questions and can make mistakes. Please check important answers.
+      </p>
+      {remaining > 0 && !loading && <p className={s.note}>You can ask again in {waitText(remaining)}.</p>}
+    </>
   );
 
   if (!turns.length) {
@@ -420,7 +436,7 @@ export function ChatView() {
           <div className={s.thread} role="log" aria-live="polite" aria-busy={loading} aria-label="Conversation">
             {turns.map((t) => (
               <React.Fragment key={t.id}>
-                <div className={s.userRow}>
+                <div className={s.userRow} ref={t === last ? lastQuestion : undefined}>
                   <div className={s.bubble}>{t.question}</div>
                 </div>
                 {t.reply ? <Answer question={t.question} reply={t.reply} /> : <Thinking />}
@@ -493,8 +509,8 @@ const getStyles = (theme: GrafanaTheme2) => ({
   }),
   topBar: css({ display: 'flex', justifyContent: 'flex-end', padding: theme.spacing(1, 2, 0) }),
   scroller: css({ flex: 1, minHeight: 0, overflowY: 'auto', padding: theme.spacing(2, 0) }),
+  userRow: css({ display: 'flex', justifyContent: 'flex-end', scrollMarginTop: theme.spacing(2) }),
   thread: css({ display: 'flex', flexDirection: 'column', gap: theme.spacing(3) }),
-  userRow: css({ display: 'flex', justifyContent: 'flex-end' }),
   bubble: css({
     maxWidth: '80%',
     padding: theme.spacing(1.25, 2),

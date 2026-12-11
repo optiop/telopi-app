@@ -60,8 +60,8 @@ const RULES: Rule[] = [
   {
     words:
       /\b(kubernetes|k8s|pods?|nodes?|clusters?|namespaces?|containers?|volumes?|pvcs?|control plane|api server|coredns)\b/,
-    title: 'Kubernetes dashboards',
-    why: 'How your Kubernetes clusters and the apps on them are doing.',
+    title: 'Your apps and servers',
+    why: 'How the computers your apps run on, and the apps themselves, are doing.',
     to: { kind: 'dashboards', tag: 'kubernetes' },
   },
   {

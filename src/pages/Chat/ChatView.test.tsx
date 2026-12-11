@@ -163,6 +163,8 @@ describe('ChatView', () => {
     fireEvent.change(input(), { target: { value: 'next question' } });
     expect(sendButton()).toBeDisabled();
     expect(screen.getByText(`You can ask again in ${COOLDOWN_SECONDS} seconds.`)).toBeInTheDocument();
+    // The standing note stays while the wait shows.
+    expect(screen.getByText(/does not remember earlier questions and can make mistakes/)).toBeInTheDocument();
     await wait(COOLDOWN_SECONDS);
     expect(sendButton()).not.toBeDisabled();
   });
@@ -237,6 +239,31 @@ describe('ChatView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
     expect(screen.queryByRole('log')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'How can I help you today?' })).toBeInTheDocument();
+  });
+
+  it('does not pause a new chat when an answer from the old one arrives late', async () => {
+    let resolveFetch: ((v: unknown) => void) | undefined;
+    fetch.mockReturnValue({
+      subscribe: (o: { next: (v: unknown) => void; complete: () => void }) => {
+        resolveFetch = (v) => {
+          o.next(v);
+          o.complete();
+        };
+        return { unsubscribe: () => {} };
+      },
+    });
+    render(<ChatView />);
+    await submit('Is my website up?');
+    fireEvent.click(screen.getByRole('button', { name: 'New chat' }));
+    await act(async () => resolveFetch?.({ status: 200, data: { text: 'Late answer.', suggestions: [] } }));
+    await settle();
+    expect(screen.queryByText('Late answer.')).not.toBeInTheDocument();
+    expect(screen.queryByText(/You can ask again/)).not.toBeInTheDocument();
+    fireEvent.change(input(), { target: { value: 'next question' } });
+    expect(sendButton()).not.toBeDisabled();
+    for (const e of EXAMPLES) {
+      expect(screen.getByRole('button', { name: e })).not.toBeDisabled();
+    }
   });
 });
 

@@ -22,12 +22,10 @@ const LIMITS = [10, 20, 50].map((n) => ({ label: `Top ${n}`, value: n }));
 const fmt = (n: number) => n.toLocaleString();
 const pct = (x: number) => `${(x * 100).toFixed(x < 0.01 ? 2 : 1)}%`;
 
+/** Always the same plain words on screen; the technical detail goes to the browser console only. */
 function errorText(e: unknown): string {
-  const err = e as { status?: number; data?: { message?: string; error?: string } };
-  const detail = err?.data?.message ?? err?.data?.error;
-  return `${detail ?? 'The place your data is stored did not answer. Try again in a minute.'}${
-    err?.status ? ` (error ${err.status})` : ''
-  }`;
+  console.error('Telopi AI usage:', e);
+  return 'We could not get your usage numbers just now. Please try again in a minute. If it keeps happening, tell your Telopi contact.';
 }
 
 function Bar({ value }: { value: number }) {
@@ -75,7 +73,7 @@ function MetricLabels({ uid, metric, series }: { uid: string; metric: string; se
         <thead>
           <tr>
             <th>Tag</th>
-            <th className={s.num}>Different values</th>
+            <th className={s.num}>How many different ones</th>
           </tr>
         </thead>
         <tbody>
@@ -198,6 +196,10 @@ export function UsageView() {
             <Text element="h2" variant="h4">
               What costs you the most
             </Text>
+            <Text variant="bodySmall" color="secondary">
+              A measurement is one thing being tracked, such as a server&apos;s memory. Tags are the details attached to
+              it, such as the server name.
+            </Text>
             <table className={s.table}>
               <thead>
                 <tr>
@@ -247,7 +249,7 @@ export function UsageView() {
                             icon="trash-alt"
                             href={telopiPanelUrl('data-policy')}
                             target="_blank"
-                            tooltip="Owners and admins can stop sending this in the Telopi panel, under Data policy"
+                            tooltip="Owners and admins can stop sending this in the Telopi panel, under Data rules"
                           >
                             Stop sending…
                           </LinkButton>
@@ -281,8 +283,8 @@ export function UsageView() {
                 <tr>
                   <th className={s.rank}>#</th>
                   <th>Tag</th>
-                  <th className={s.num}>Different values</th>
-                  <th className={s.shareCol}>Share of all values</th>
+                  <th className={s.num}>How many different ones</th>
+                  <th className={s.shareCol}>Share of the total</th>
                 </tr>
               </thead>
               <tbody>
