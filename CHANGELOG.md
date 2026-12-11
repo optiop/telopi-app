@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.3.0 (2026-12-11)
 
 Telopi AI: a Claude-like chat and a plain-words Usage page (PLT-331).
 
